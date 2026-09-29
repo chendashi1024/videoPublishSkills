@@ -26,7 +26,7 @@ const coverEditor = () => {
     }
     if (roots.size) return unique([...roots]);
     return unique([...document.querySelectorAll('.cover-modal, .d-modal')].filter(el =>
-        visible(el) && el.querySelector('.crop-ratio-item, .ratio-select, input[type="file"][accept*="image"]')));
+        visible(el) && el.querySelector('.mojito-container, .crop-ratio-item, .ratio-select, input[type="file"][accept*="image"]')));
 };
 const modal = coverEditor();
 const exact = (root, selector, text) => {

@@ -541,7 +541,8 @@ def _upload_xiaohongshu_video_cover(
     tab = read("return rect(exact(modal || document, 'button, span, div', '上传封面'));")
     if tab:
         click(tab)
-    if not wait_for("return Boolean(modal);", 12):
+    # 新版编辑器先显示骨架；等待真实文件入口，上传后入口可能被缩略图替换。
+    if not wait_for('return Boolean(modal && modal.querySelector(\'input[type="file"][accept*="image"]\'));', 120):
         raise CDPError("小红书封面编辑器未出现或不唯一")
 
     previous_images = read("return [...modal.querySelectorAll('img')].map(img=>[img.currentSrc || img.src,img.naturalWidth,img.naturalHeight]);")
@@ -568,7 +569,7 @@ def _upload_xiaohongshu_video_cover(
         return modal && [...modal.querySelectorAll('img')].some(img=>
             img.complete && img.naturalWidth > 0 && Math.abs(img.naturalWidth / img.naturalHeight - 0.75) < 0.02
             && !previous.some(old=>JSON.stringify(old)===JSON.stringify([img.currentSrc || img.src,img.naturalWidth,img.naturalHeight])));
-    """.replace("__PREVIOUS_IMAGES__", json.dumps(previous_images or [])), 12):
+    """.replace("__PREVIOUS_IMAGES__", json.dumps(previous_images or [])), 120):
         raise CDPError("小红书封面未加载完整 3:4 原图")
     crop = read("return modal && rect(exact(modal, 'button, span, div', '裁剪'));")
     if crop:

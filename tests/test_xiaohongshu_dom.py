@@ -41,6 +41,15 @@ class XhsDomTest(unittest.TestCase):
         self.assertFalse(cdp.evaluate("!!document.querySelector('#editor')"))
         self.assertIn('new.jpg', cdp.evaluate("document.querySelector('.default').style.backgroundImage"))
 
+    def test_mojito_editor_survives_upload_input_removal(self):
+        # 新版编辑器上传后移除文件入口，裁剪与保存仍属于同一弹窗。
+        html = COVER.replace('<section id="editor">', '<section id="editor" class="cover-modal"><div class="mojito-container"><canvas></canvas></div>')
+        setup = SETUP + "document.querySelector('input').addEventListener('change',e=>e.target.remove());"
+        cdp = self.dom(html, setup)
+        with patch.object(pipeline.time, 'sleep', side_effect=cdp.sleep), patch.object(pipeline.time, 'monotonic', side_effect=range(200)):
+            pipeline._upload_xiaohongshu_video_cover(SimpleNamespace(cdp=cdp), '/fixture/cover.png', 0)
+        self.assertEqual(cdp.evaluate('[window.uploads,window.saves]'), [1, 1])
+
     def test_scheduled_shadow_submit_not_draft(self):
         cdp=self.dom('<div class="post-time-wrapper"><input type="checkbox" checked></div><xhs-publish-btn submit-text="定时发布" submit-disabled="false" submit-loading="false"></xhs-publish-btn>', '''
         window.submits=0;window.drafts=0;
@@ -86,7 +95,7 @@ class XhsSafetyDomTest(unittest.TestCase):
 
     def test_image_preview_must_change_after_upload(self):
         cdp=self.dom(setup=SETUP+"document.querySelector('input').onchange=()=>{window.uploads++;};Object.defineProperties(document.querySelector('#photo'),{naturalWidth:{value:1263},naturalHeight:{value:1684}});")
-        with patch.object(pipeline.time,'sleep',side_effect=cdp.sleep), patch.object(pipeline.time,'monotonic',side_effect=range(100)):
+        with patch.object(pipeline.time,'sleep',side_effect=cdp.sleep), patch.object(pipeline.time,'monotonic',side_effect=range(1000)):
             with self.assertRaisesRegex(Exception,'原图'):
                 pipeline._upload_xiaohongshu_video_cover(SimpleNamespace(cdp=cdp),'/fixture/cover.png',0)
         self.assertEqual(cdp.evaluate('window.saves'),0)
