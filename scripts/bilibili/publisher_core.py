@@ -22,6 +22,7 @@ PARENT_DIR = os.path.dirname(SCRIPT_DIR)
 if PARENT_DIR not in sys.path:
     sys.path.insert(0, PARENT_DIR)
 
+from opc_publish_guard import before_submit, check_fill
 from core.base_publisher import BasePublisher
 from core.cdp_client import CDPClient, CDPError
 from core.login_manager import LoginManager
@@ -202,6 +203,7 @@ class BilibiliPublisherCore(BasePublisher):
         if not video_path:
             raise CDPError("B站发布视频需要提供视频文件")
 
+        check_fill(self, title, content, video_path, cover_path, auto_publish)
         try:
             # 1. 导航到发布页面
             current_url = self.cdp.get_current_url()
@@ -235,7 +237,11 @@ class BilibiliPublisherCore(BasePublisher):
             if auto_publish:
                 self._wait_video_processing()
                 self._click_publish()
-                return {"status": "success", "message": "视频发布成功"}
+                return {
+                    "status": "success",
+                    "publish_status": "CLICKED_AWAITING_TERMINAL_CHECK",
+                    "message": "已点击，待核验平台终态",
+                }
             else:
                 return {"status": "success", "message": "视频内容已填写完成，等待手动发布"}
 
@@ -297,6 +303,8 @@ class BilibiliPublisherCore(BasePublisher):
 
     def _read_publish_button_state(self, *, click: bool = False) -> dict[str, Any]:
         """读取 B站主投稿按钮状态，并可在同一判断中点击一次。"""
+        if click:
+            before_submit(self)
         return self.cdp.evaluate(f"""
             (() => {{
                 const wanted = '立即投稿';
@@ -316,7 +324,9 @@ class BilibiliPublisherCore(BasePublisher):
                 if (!candidates.length) {{
                     return {{ status: 'missing', reason: '未找到立即投稿按钮' }};
                 }}
-                const visible = candidates.find(isVisible);
+                const matches = candidates.filter(isVisible);
+                if (matches.length > 1) return {{ status: "ambiguous", reason: "投稿按钮不唯一" }};
+                const visible = matches[0];
                 if (!visible) {{
                     return {{ status: 'hidden', reason: '立即投稿按钮不可见' }};
                 }}

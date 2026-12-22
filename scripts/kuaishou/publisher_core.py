@@ -23,6 +23,7 @@ PARENT_DIR = os.path.dirname(SCRIPT_DIR)
 if PARENT_DIR not in sys.path:
     sys.path.insert(0, PARENT_DIR)
 
+from opc_publish_guard import before_submit, check_fill
 from core.base_publisher import BasePublisher
 from core.cdp_client import CDPClient, CDPError, ManualTakeoverDetected
 from core.login_manager import LoginManager
@@ -232,6 +233,7 @@ class KuaishouPublisherCore(BasePublisher):
         if not video_path:
             raise CDPError("快手发布视频需要提供视频文件")
 
+        check_fill(self, title, content, video_path, cover_path, auto_publish)
         try:
             # 1. 导航到发布页面；新建 tab 已经打开上传入口时不重复导航。
             current_url = self.cdp.get_current_url()
@@ -256,7 +258,11 @@ class KuaishouPublisherCore(BasePublisher):
             if auto_publish:
                 self._wait_video_processing()
                 self._click_publish()
-                return {"status": "success", "message": "视频发布成功"}
+                return {
+                    "status": "success",
+                    "publish_status": "CLICKED_AWAITING_TERMINAL_CHECK",
+                    "message": "已点击，待核验平台终态",
+                }
             else:
                 return {"status": "success", "message": "视频内容已填写完成，等待手动发布"}
 
@@ -455,6 +461,8 @@ class KuaishouPublisherCore(BasePublisher):
         ):
             raise CDPError("快手封面编辑器上传区域未出现")
 
+        if not upload_state.get("hasInput") and getattr(self.cdp, "opc_attempt", None):
+            raise CDPError("快手当前封面没有本次上传凭据")
         if upload_state.get("hasInput"):
             document = self.cdp.send("DOM.getDocument", {
                 "depth": -1,
@@ -721,6 +729,7 @@ class KuaishouPublisherCore(BasePublisher):
 
     def _click_publish(self):
         """点击发布按钮"""
+        before_submit(self)
         print("[Kuaishou] 点击发布按钮...")
 
         result = self.cdp.evaluate(r"""
@@ -738,7 +747,7 @@ class KuaishouPublisherCore(BasePublisher):
                 const candidates = Array.from(document.querySelectorAll(
                     'button, [class*="_button_"]'
                 ));
-                const target = candidates.find((el) => {
+                const matches = candidates.filter((el) => {
                     const text = String(
                         el.innerText || el.textContent || ''
                     ).replace(/\s+/g, ' ').trim();
@@ -746,7 +755,10 @@ class KuaishouPublisherCore(BasePublisher):
                         && visible(el)
                         && String(el.className || '').includes('_button-primary_');
                 });
-                if (!target) return { ok: false, reason: 'primary publish control not found' };
+                if (matches.length !== 1) return { ok: false, reason: '发布控件不唯一' };
+                const target = matches[0];
+                if (target.disabled || target.getAttribute('aria-disabled') === 'true' ||
+                    getComputedStyle(target).pointerEvents === 'none') return { ok: false, reason: '发布控件禁用' };
                 const rect = target.getBoundingClientRect();
                 const options = {
                     bubbles: true,
@@ -787,7 +799,7 @@ class KuaishouPublisherCore(BasePublisher):
             """) or {}
             if terminal_state.get("published"):
                 print(
-                    "[Kuaishou] 发布完成，终态: "
+                    "[Kuaishou] 已见页面提示，待核验作品: "
                     f"{terminal_state.get('text')}"
                 )
                 return terminal_state.get("url")

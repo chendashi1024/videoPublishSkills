@@ -267,6 +267,8 @@ def main():
     # 其他命令...（完整版本需要从原文件迁移）
 
     args = parser.parse_args()
+    from opc_publish_guard import check_legacy_cli
+    check_legacy_cli(parser, args)
 
     # 创建发布器实例
     publisher = XiaohongshuPublisher(
