@@ -70,6 +70,18 @@ def _regular(value: str | Path) -> Path:
     return path
 
 
+def _copy_input(value: str) -> Path:
+    """仅识别 macOS 自带的 /tmp 别名，其余路径分量仍逐一拒绝软链。"""
+    path = Path(value).absolute()
+    tmp = Path("/tmp")
+    if sys.platform == "darwin" and path.is_relative_to(tmp) and tmp.is_symlink():
+        _require(
+            tmp.lstat().st_uid == 0 and tmp.readlink() == Path("private/tmp"), "系统临时目录别名异常"
+        )
+        path = Path("/private/tmp") / path.relative_to(tmp)
+    return _regular(path)
+
+
 def _version(path: Path) -> tuple[int, ...]:
     stat = _regular(path).stat()
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
@@ -106,7 +118,7 @@ def prepare(args: Any, title: str, content: str, body: str, tags: list[str]) -> 
     _regular(episode / "脚本/episode-state.json")
     _regular(ROOT / "skill/video-publish/scripts/publish_guard.py")
     inputs = [
-        (_regular(path), expected)
+        (_copy_input(path), expected)
         for path, expected in ((args.title_file, title), (args.content_file, content))
         if path
     ]

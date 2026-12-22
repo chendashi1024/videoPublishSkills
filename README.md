@@ -373,4 +373,10 @@ MIT License
 - 默认交接和 `--preview` 都会实际上传，只请求预览校验。`--auto-publish` 选择直发，不能代替授权。`BLOCKED_BEFORE_CLICK` 表示点击前已停。`CLICKED_AWAITING_TERMINAL_CHECK` 只表示已点击，`PUBLISH_OUTCOME_UNKNOWN` 表示点击结果不明。中断后保留现场，交由上游核对本期尝试和平台记录。此处不根据跳转、页面提示或进程退出码写已提交或已发布。
 - B 站使用同页登录会话读取 [导航用户信息](https://github.com/pskdje/bilibili-API-collect/blob/main/docs/login/login_info.md) 的登录状态与 mid，尚未实测。快手当前没有已核实的稳定登录 ID 回读方式，主号交接和直发均在上传前停止。补齐需取得脱敏的当前账号区域样例或平台文档，并验证同会话回读。模拟账号通过不能证明真实接入。
 
-安装 `npm ci --prefix tests/dom` 后，隔离回归使用 `python3 -m pytest -q tests/test_opc_publish_guard.py tests/test_publish_browser_guard.py`，需要 Node.js 18+。完整离线套件执行 `python3 -m pytest -q tests`。
+安装 `npm ci --prefix tests/dom` 后，隔离回归使用 `python3 -m pytest -q tests/test_opc_publish_guard.py tests/test_publish_browser_guard.py`，需要 Node.js 18+。本仓离线套件执行 `python3 -m pytest -q tests`。
+
+### 固定版本跨仓回归
+
+需要本地 OPC 仓库、Pillow、ffmpeg 和 ffprobe。将 `OPC_TEST_GIT` 指向含 `931dc4e2` 及 `495322be` 的 Git 仓库，再运行 `python3 -m pytest -q tests/test_opc_cross_repo.py`。变量未设置时跳过跨仓用例。测试从提交中只读导出依赖脚本，在临时目录生成可解码素材、事件和状态。实际执行上游 CLI，浏览器和账号均为模拟。四个旧版负对照复现历史问题，部署依赖已修复这些问题的上游版本。
+
+主号普通发布仅接受制作中目录。标题和正文文件兼容 macOS 的系统 `/tmp` 别名，用户创建的文件或子目录软链仍被拒绝。

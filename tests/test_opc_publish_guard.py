@@ -110,6 +110,9 @@ class Scenario:
             str(self.cover),
             "--auto-publish",
         ]
+        self.mock_browser(monkeypatch, platform)
+
+    def mock_browser(self, monkeypatch, platform, *, use_platform_controls=False):
         monkeypatch.setattr(sys, "argv", self.args)
         self.ensure = Mock(return_value=True)
         monkeypatch.setattr(pipeline, "ensure_chrome", self.ensure)
@@ -153,8 +156,9 @@ class Scenario:
             if hasattr(self.publisher, name):
                 monkeypatch.setattr(self.publisher, name, Mock())
         monkeypatch.setattr(self.publisher, "check_login", lambda: True)
-        monkeypatch.setattr(self.publisher, "_upload_cover", upload_cover)
-        monkeypatch.setattr(self.publisher, "_wait_video_processing", self.wait)
+        if not use_platform_controls:
+            monkeypatch.setattr(self.publisher, "_upload_cover", upload_cover)
+            monkeypatch.setattr(self.publisher, "_wait_video_processing", self.wait)
         monkeypatch.setattr(sys.modules[cls.__module__], cls.__name__, lambda **kw: self.publisher)
 
     def evaluate(self, expression):
@@ -445,16 +449,17 @@ def test_different_tab_is_rejected(case, monkeypatch):
     assert not case.checks()
 
 
-def test_ordinary_cli_still_fills_on_non_reserved_endpoint(case, monkeypatch):
-    case.args[2] = "ordinary"
-    case.args += ["--port", "9224"]
+@pytest.mark.parametrize("name,port", [("ordinary", 9224), ("edge-solo", 9223)])
+def test_ordinary_cli_still_fills_on_non_reserved_endpoint(case, name, port):
+    case.args[2] = name
+    case.args += ["--port", str(port)]
     case.args.remove("--auto-publish")
     for option in ("--video", "--cover"):
         other = guard.ROOT / Path(case.args[case.args.index(option) + 1]).name
         other.write_bytes(b"other")
         case.args[case.args.index(option) + 1] = str(other)
-    case.publisher.account_name = "ordinary"
-    case.cdp.port = case.publisher.port = 9224
+    case.publisher.account_name = name
+    case.cdp.port = case.publisher.port = port
     pipeline.main()
     assert len(case.socket.uploads) == 3 and not case.socket.clicks and not case.checks()
 
@@ -502,3 +507,24 @@ def test_duplicate_submit_buttons_are_not_clicked():
         assert dom.evaluate("window.count") == 0
     finally:
         dom.close()
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="仅 macOS 的系统临时目录别名")
+def test_tmp_alias_excludes_user_symlinks(case):
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory(dir="/tmp") as directory:
+        root = Path(directory)
+        real = root / "real"
+        real.mkdir()
+        title = real / "title"
+        title.write_text("标题")
+        assert guard._copy_input(str(title)) == title.resolve()
+        (root / "link").symlink_to(title)
+        (root / "alias").symlink_to(real)
+        for path in [root / "link", root / "alias/title"]:
+            case.args[5:7] = ["--title-file", str(path)]
+            case.blocked()
+            case.ensure.assert_not_called()
+        with pytest.raises(guard.PublishBlocked):
+            guard._regular(title)
