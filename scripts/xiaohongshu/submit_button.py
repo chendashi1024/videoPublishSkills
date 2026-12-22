@@ -48,6 +48,10 @@ def _inspect(cdp, node_id, expected):
 
 
 def click_submit_once(cdp):
+    if getattr(cdp, "port", None) == 9222 and not cdp.evaluate(
+        "location.origin === 'https://creator.xiaohongshu.com'"
+    ):
+        raise CDPError("当前页面不属于小红书发布器")
     tree = cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]
     hosts = [node for node in _walk(tree) if node.get("nodeName", "").lower() == "xhs-publish-btn"]
     if hosts:

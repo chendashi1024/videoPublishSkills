@@ -65,7 +65,8 @@ if SCRIPT_DIR not in sys.path:
 
 from chrome_launcher import ensure_chrome, restart_chrome
 from cdp_publish import XiaohongshuPublisher, CDPError
-from core.cdp_client import ManualTakeoverDetected
+from core.cdp_client import CDPError as CoreCDPError, ManualTakeoverDetected
+import opc_publish_guard as opc
 from image_downloader import ImageDownloader
 from run_lock import SingleInstanceError, single_instance
 
@@ -1530,12 +1531,21 @@ def should_execute_direct_publish(mode: str) -> bool:
 
 def execute_direct_publish(publisher, *, is_video_mode: bool):
     """直发前等待媒体可发布，然后只点击一次。"""
+    attempt = opc.bound(publisher)
+    if attempt and (not is_video_mode or not attempt.filled or attempt.preview or attempt.consumed):
+        raise opc.PublishBlocked("OPC_PUBLISH_BLOCKED：不能提交当前稿件")
     if is_video_mode:
         wait_for_processing = getattr(publisher, "_wait_video_processing", None)
         if not callable(wait_for_processing):
             raise CDPError("当前平台缺少视频可发布检查，拒绝直接点击发布")
         wait_for_processing()
-    return publisher._click_publish()
+    if not attempt:
+        return publisher._click_publish()
+    attempt.submit(publisher.cdp)
+    try:
+        return publisher._click_publish()
+    finally:
+        attempt.click_pending = False
 
 
 def main():
@@ -1677,7 +1687,6 @@ def main():
     port = args.port
     headless = args.headless
     account = args.account
-    cache_account_name = _resolve_account_name(account)
     reuse_existing_tab = args.reuse_existing_tab
     timing_jitter = _normalize_timing_jitter(args.timing_jitter)
     local_mode = _is_local_host(host)
@@ -1710,8 +1719,13 @@ def main():
         print("Error: content is empty.", file=sys.stderr)
         sys.exit(2)
 
-    content, topic_tags = _extract_topic_tags_from_last_line(content)
-    content_with_topic_tags = _append_topic_tags_to_content(content, topic_tags)
+    raw_content = content
+    content, topic_tags = _extract_topic_tags_from_last_line(raw_content)
+    try:
+        attempt = opc.prepare(args, title, raw_content, content, topic_tags)
+    except (CoreCDPError, OSError, RuntimeError) as error:
+        parser.error(str(error))
+    cache_account_name = _resolve_account_name(account)
     if topic_tags:
         print(
             "[pipeline] Detected topic tags from last line: "
@@ -1807,9 +1821,11 @@ def main():
                 logged_in = publisher.check_login()
         else:
             logged_in = publisher.check_login()
+        if logged_in and attempt:
+            attempt.bind(publisher)
         if not logged_in:
             publisher.disconnect()
-            if headless:
+            if headless and not attempt:
                 if local_mode:
                     # Auto-fallback: restart Chrome in headed mode for QR login
                     print("[pipeline] Headless mode: not logged in. Switching to headed mode for login...")
@@ -1825,7 +1841,7 @@ def main():
                     publisher.open_login_page()
             print("NOT_LOGGED_IN")
             sys.exit(1)
-    except CDPError as e:
+    except (CDPError, CoreCDPError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(2)
 
@@ -1912,6 +1928,9 @@ def main():
                 publish_video_kwargs["auto_publish"] = False
 
             publish_result = publisher.publish_video(**publish_video_kwargs)
+            if attempt and (not isinstance(publish_result, dict) or publish_result.get("status") != "success"):
+                message = publish_result.get("message") if isinstance(publish_result, dict) else None
+                raise CDPError(message or "主号视频填稿未通过")
             if isinstance(publish_result, dict) and publish_result.get("status") == "error":
                 raise CDPError(publish_result.get("message") or "视频填稿失败")
         else:
@@ -1947,6 +1966,8 @@ def main():
                     timing_jitter=timing_jitter,
                 )
 
+        if attempt:
+            attempt.finish_fill(publisher.cdp)
         if not resume_existing_douyin_draft:
             print("FILL_STATUS: READY_TO_PUBLISH")
     except ManualTakeoverDetected as e:
@@ -1957,7 +1978,7 @@ def main():
             downloader.cleanup()
         print("[pipeline] Done without retrying fill.")
         return
-    except CDPError as e:
+    except (CDPError, CoreCDPError) as e:
         print(f"Error during form fill: {e}", file=sys.stderr)
         if downloader:
             downloader.cleanup()
@@ -1995,9 +2016,11 @@ def main():
                     is_video_mode=is_video_mode,
                 )
                 print("PUBLISH_STATUS: CLICKED_AWAITING_TERMINAL_CHECK")
-            if note_link:
-                print(f"[pipeline] Note published at: {note_link}")
-        except CDPError as e:
+            if note_link and not attempt:
+                print(f"[pipeline] 待核验页面: {note_link}")
+        except Exception as e:
+            if not attempt and not isinstance(e, (CDPError, CoreCDPError)):
+                raise
             from douyin.existing_draft import ExistingDraftPublishOutcomeUnknown
 
             if isinstance(e, ExistingDraftPublishOutcomeUnknown):
@@ -2007,6 +2030,11 @@ def main():
                 if downloader:
                     downloader.cleanup()
                 return
+            if attempt:
+                if attempt.click_started:
+                    print("PUBLISH_STATUS: PUBLISH_OUTCOME_UNKNOWN")
+                else:
+                    print("PUBLISH_STATUS: BLOCKED_BEFORE_CLICK")
             print(f"Error clicking publish: {e}", file=sys.stderr)
             if downloader:
                 downloader.cleanup()

@@ -66,9 +66,7 @@ python scripts/cdp_publish.py login
 
 ### 2. 启动/测试浏览器（不发布）
 
-OPC 视频发布固定使用 `--account edge`，对应持久化 Microsoft Edge/CDP Profile
-`/Users/chenchen/Documents/cc-code/XiaohongshuSkills/edge_profile`。需要临时覆盖该目录时设置
-`VIDEO_PUBLISH_EDGE_USER_DATA_DIR`。未传 `--account` 时仍使用账号管理器中的默认账号。
+主号发布使用专用 Edge，见文末的 OPC 发布说明。
 
 ```bash
 # 启动测试浏览器（有窗口，推荐）
@@ -367,8 +365,12 @@ MIT License
 ## 致谢
 灵感来自：[Post-to-xhs](https://github.com/Angiin/Post-to-xhs)
 
-## OPC 发布专用浏览器硬限制
+## OPC 主号视频
 
-OPC 发布固定使用 `127.0.0.1:9222 --account edge` 和启动器定义的发布专用 Profile。启动器及 CDP 页面连接共同核验监听进程是 Edge、精确启动端口与 Profile、`/json/version` 和 `/json` 可用。端口有响应不代表验证成功。9222 被日常浏览器或其它进程占用、Profile 不匹配或 CDP 不可用时，返回 `PUBLISH_BROWSER_MISMATCH` 并停止；禁止切换默认 Edge、浏览器扩展、日常 Profile、其它端口或通用代理兜底，禁止自动关闭占用者。修复专用实例后重验，才可继续原发布现场。
+主号快手和 B 站仅走 `scripts/publish_pipeline.py`。传本地 `--video` 和 `--cover`（快手竖封、B 站横封）、标题与完整正文，保留话题尾行。使用 `--account edge --host 127.0.0.1 --port 9222`，依赖 psutil、lsof 和启动器固定的专用 Profile。两个平台的专用端点或主号素材路径均触发校验，普通业务使用独立账号和非保留端口。登录检查不申请发布权限。视频号、YouTube 和 X 由上游执行。
 
-检查依赖：`psutil` 与 `lsof`；聚焦验证：`python3 -m pytest tests/test_publish_browser_guard.py`。
+- 每次写视频、封面及等待完成后提交前，调用固定的 `~/Documents/cge-opc/skill/video-publish/scripts/publish_guard.py`。传主题目录、平台、步骤、成片和封面，标准输入携带标题、原文、当前会话账号 ID 及同一次尝试的 UUID。上游负责核准账号、授权时效、范围、状态、同版交付物和原子防重。本仓核对主题、平台、交付指纹和当前表单。缺失、冲突或超时均停止。
+- 默认交接和 `--preview` 都会实际上传，只请求预览校验。`--auto-publish` 选择直发，不能代替授权。`BLOCKED_BEFORE_CLICK` 表示点击前已停。`CLICKED_AWAITING_TERMINAL_CHECK` 只表示已点击，`PUBLISH_OUTCOME_UNKNOWN` 表示点击结果不明。中断后保留现场，交由上游核对本期尝试和平台记录。此处不根据跳转、页面提示或进程退出码写已提交或已发布。
+- B 站使用同页登录会话读取 [导航用户信息](https://github.com/pskdje/bilibili-API-collect/blob/main/docs/login/login_info.md) 的登录状态与 mid，尚未实测。快手当前没有已核实的稳定登录 ID 回读方式，主号交接和直发均在上传前停止。补齐需取得脱敏的当前账号区域样例或平台文档，并验证同会话回读。模拟账号通过不能证明真实接入。
+
+安装 `npm ci --prefix tests/dom` 后，隔离回归使用 `python3 -m pytest -q tests/test_opc_publish_guard.py tests/test_publish_browser_guard.py`，需要 Node.js 18+。完整离线套件执行 `python3 -m pytest -q tests`。

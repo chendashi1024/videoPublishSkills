@@ -8,6 +8,7 @@ import json
 import random
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 import websockets.sync.client as ws_client
@@ -160,7 +161,7 @@ class CDPClient:
                 return ws_url
 
         # 兜底：使用第一个可用标签页
-        if pages:
+        if pages and not target_url_prefix:
             print(f"[CDPClient] 使用第一个可用标签页")
             return pages[0]["webSocketDebuggerUrl"]
 
@@ -186,6 +187,11 @@ class CDPClient:
             default_url=default_url,
         )
 
+        if self.port == 9222:
+            target = urlsplit(ws_url)
+            if (target.scheme != "ws" or target.hostname not in {"127.0.0.1", "localhost"}
+                    or target.port != self.port or not target.path.startswith("/devtools/page/")):
+                raise CDPError("发布目标不属于已核验的本机浏览器")
         print(f"[CDPClient] 连接到 {ws_url}")
         # B站封面编辑器会通过 CDP 事件带出较大的 data:image 预览，默认 1MB 会断开连接。
         self.ws = ws_client.connect(ws_url, max_size=None)
@@ -214,6 +220,10 @@ class CDPClient:
         """
         if not self.ws:
             raise CDPError("未连接，请先调用 connect()")
+
+        if method == "DOM.setFileInputFiles":
+            from opc_publish_guard import before_file_input
+            before_file_input(self, (params or {}).get("files", []))
 
         self._msg_id += 1
         msg = {"id": self._msg_id, "method": method}

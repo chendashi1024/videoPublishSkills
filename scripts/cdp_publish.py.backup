@@ -412,6 +412,8 @@ class XiaohongshuPublisher:
 
     def _get_targets(self) -> list[dict]:
         """Get list of available browser targets (tabs). Retries once on failure."""
+        from publish_browser_guard import guard_cdp_endpoint
+        guard_cdp_endpoint(self.host, self.port, self.account_name)
         url = f"http://{self.host}:{self.port}/json"
         for attempt in range(2):
             try:
@@ -508,6 +510,9 @@ class XiaohongshuPublisher:
         if not self.ws:
             raise CDPError("Not connected. Call connect() first.")
 
+        if method == "DOM.setFileInputFiles":
+            from opc_publish_guard import before_file_input
+            before_file_input(self, (params or {}).get("files", []))
         self._msg_id += 1
         msg = {"id": self._msg_id, "method": method}
         if params:
@@ -2100,6 +2105,8 @@ class XiaohongshuPublisher:
 
     def _click_publish(self):
         """Click the publish button using CDP mouse events."""
+        if self.port == 9222 and not self._evaluate("location.origin === 'https://creator.xiaohongshu.com'"):
+            raise CDPError("当前页面不属于小红书发布器")
         print("[cdp_publish] Clicking publish button...")
         self._sleep(ACTION_INTERVAL, minimum_seconds=0.25)
 
@@ -2432,6 +2439,8 @@ def main():
     p_def.add_argument("name", help="Account name to set as default")
 
     args = parser.parse_args()
+    from opc_publish_guard import check_legacy_cli
+    check_legacy_cli(parser, args)
     host = args.host
     port = args.port
     headless = args.headless

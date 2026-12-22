@@ -309,6 +309,10 @@ class DouyinPublisherCore(BasePublisher):
 
     def _click_publish(self):
         """点击发布按钮"""
+        if getattr(self.cdp, "port", None) == 9222 and not self.cdp.evaluate(
+            "location.origin === 'https://creator.douyin.com'"
+        ):
+            raise CDPError("当前页面不属于抖音发布器")
         print("[Douyin] 点击发布按钮...")
 
         self.ui.click_element(SELECTORS["publish_button"])
